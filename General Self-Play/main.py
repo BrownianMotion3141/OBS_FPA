@@ -3,6 +3,7 @@ import itertools
 import json
 import statistics as st
 import time
+import math
 
 import torch
 
@@ -23,6 +24,7 @@ def train(seed=0, update="pseudo", field=None, N=None, GAMMA=None, M0=None, step
     cfg.M0    = _BASE["M0"]    if M0    is None else M0
     steps = cfg.STEPS if steps is None else steps
     warm  = cfg.WARM  if warm  is None else warm
+    ent_coef = cfg.ENT_COEF0
     
     cfg.seed_everything(seed)
     policy = net.make_policy()
@@ -39,17 +41,24 @@ def train(seed=0, update="pseudo", field=None, N=None, GAMMA=None, M0=None, step
     n, t0 = 0, time.time()
     
     for step in range(1, steps + 1):
+        coef = ent_coef if cfg.USE_ENTROPY else 0.0
         if update == "pseudo":
-            eu, mu, kappa = bs.pseudo_step(policy, opt, field=field)
+            eu, mu, kappa, ent = bs.pseudo_step(policy, opt, field=field, ent_coef=coef)
         else:
-            eu, mu, kappa = bs.selfplay_step(policy, opt) 
+            eu, mu, kappa, ent = bs.selfplay_step(policy, opt, ent_coef=coef) 
         sched.step()
+
+        if cfg.USE_ENTROPY and cfg.ENT_TARGET is not None:
+            # if ent < target, too concentrated, increase coef
+            ent_coef *= math.exp(cfg.ENT_LR * (cfg.ENT_TARGET - ent))
+            ent_coef = min(max(ent_coef, cfg.ENT_COEF_MIN), cfg.ENT_COEF_MAX)
+        
         if step > warm:
             for t, p in zip(tail, policy.parameters()):
                 t.add_(p.detach())
             n += 1
         if step % 1000 == 0:
-            cfg.report(f"step {step}", eu, mu, kappa)
+            cfg.report(f"step {step}", eu, mu, kappa, ent, ent_coef)
             
     assert n > 0, "nothing averaged - WARM too large"
     with torch.no_grad():
