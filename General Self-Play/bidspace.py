@@ -20,9 +20,16 @@ def sample_bids(policy, v):
     return v * S, S, mu, kappa
 
 
+## entropy computation
+def beta_entropy(mu, kappa):
+    a = (mu * kappa).clamp_min(1.0)
+    b= ((1.0 - mu) * kappa).clamp_min(1.0)
+    return torch.distributions.Beta(a, b).entropy()
+
+
 ## Reinforce Update Rule
 
-def selfplay_step(policy, opt, M=1 << 15):
+def selfplay_step(policy, opt, M=1 << 15, ent_coef=0.0):
     v = torch.rand(M, cfg.N, device=cfg.DEVICE)
     bids, S, mu, kappa = sample_bids(policy, v)
     a = (mu * kappa).clamp_min(1.0)                   
@@ -30,11 +37,13 @@ def selfplay_step(policy, opt, M=1 << 15):
     logp = torch.distributions.Beta(a, b).log_prob(S)
 
     payoff = play(bids) * cfg.u(v-bids)                  
-    adv = (payoff - payoff.mean()).detach()         
-    loss = -(logp * adv).mean()
+    adv = (payoff - payoff.mean()).detach()
+    ent = dist.entropy().mean()
+    
+    loss = -(logp * adv).mean() - ent_coef * ent
 
     opt.zero_grad(); loss.backward(); opt.step()
-    return payoff.mean().item(), mu.mean().item(), kappa.mean().item()
+    return payoff.mean().item(), mu.mean().item(), kappa.mean().item(), ent.item()
 
 
 ## Pseudo Gradient Update Rule
@@ -55,7 +64,7 @@ def interp_F(x, grid, qs):
     return (qs[i - 1] + w * (qs[i] - qs[i - 1])).clamp(1e-6, 1 - 1e-6)
 
 # optimises toward the analytical solution
-def pseudo_step(policy, opt, field=None, M=cfg.M_STEP, h=cfg.H_DIFF):
+def pseudo_step(policy, opt, field=None, M=cfg.M_STEP, h=cfg.H_DIFF, ent_coef=0.0):
     grid, qs = field_cdf(policy) if field is None else field
     v = torch.rand(M, cfg.N, device=cfg.DEVICE)
     bid, _, mu, kappa = sample_bids(policy, v)
@@ -71,6 +80,10 @@ def pseudo_step(policy, opt, field=None, M=cfg.M_STEP, h=cfg.H_DIFF):
     mu_bar    = mu.mean().item()
     kappa_bar = kappa.mean().item()                  
 
-    loss = -(d_pay.detach() * bid).mean()            
+    a = (mu * kappa).clamp_min(1.0)
+    bpar = ((1.0 - mu) * kappa).clamp_min(1.0)
+    ent = torch.distributions.Beta(a, bpar).entropy().mean()
+    
+    loss = -(d_pay.detach() * bid).mean() - ent_coef * ent            
     opt.zero_grad(); loss.backward(); opt.step()
-    return eu, mu_bar, kappa_bar
+    return eu, mu_bar, kappa_bar, ent.item()
