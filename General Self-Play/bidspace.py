@@ -34,7 +34,8 @@ def selfplay_step(policy, opt, M=1 << 15, ent_coef=0.0):
     bids, S, mu, kappa = sample_bids(policy, v)
     a = (mu * kappa).clamp_min(1.0)                   
     b = ((1 - mu) * kappa).clamp_min(1.0)   # min of 1 keeps the log_prob finite
-    logp = torch.distributions.Beta(a, b).log_prob(S)
+    dist = torch.distributions.Beta(a, b)
+    logp = dist.log_prob(S)
 
     payoff = play(bids) * cfg.u(v-bids)                  
     adv = (payoff - payoff.mean()).detach()
