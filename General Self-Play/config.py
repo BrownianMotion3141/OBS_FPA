@@ -35,4 +35,13 @@ def seed_everything(seed=0):
         torch.cuda.manual_seed_all(seed)
         
 def report(tag, eu, mu, kappa):
-    print(f"{tag:>10s} | payoff {eu:.4f} | mu {mu:.4f} | kappa {kappa:6.2f}")
+    print(f"{tag:>10s} | payoff {eu:.4f} | mu {mu:.4f} | kappa {kappa:6.2f} | ent {ent:.4f} | ent_coef{ent_coef:.4f}")
+
+
+## Entropy controls
+ENT_TARGET = -0.6   # untuned
+ENT_COEF0 = 1e-2    # initiation
+ENT_COEF_MIN = 1e-5
+ENT_COEF_MAX = 10.0
+ENT_LR = 1e-3   # step size (same as LR0)
+USE_ENTROPY = False
