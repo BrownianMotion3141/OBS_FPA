@@ -15,7 +15,8 @@ def obs(v):  return torch.stack([v, torch.full_like(v, 1.0 / cfg.N)], -1)
 
 def sample_bids(policy, v):
     mu, kappa = policy(obs(v))
-    a, b = mu * kappa, (1 - mu) * kappa
+    a = (mu * kappa).clamp_min(1.0)
+    b = ((1 - mu) * kappa).clamp_min(1.0)
     S = torch.distributions.Beta(a, b).rsample()     
     return v * S, S, mu, kappa
 
@@ -29,21 +30,35 @@ def beta_entropy(mu, kappa):
 
 ## Reinforce Update Rule
 
-def selfplay_step(policy, opt, M=1 << 15, ent_coef=0.0):
-    v = torch.rand(M, cfg.N, device=cfg.DEVICE)
-    bids, S, mu, kappa = sample_bids(policy, v)
-    a = (mu * kappa).clamp_min(1.0)                   
-    b = ((1 - mu) * kappa).clamp_min(1.0)   # min of 1 keeps the log_prob finite
-    dist = torch.distributions.Beta(a, b)
-    logp = dist.log_prob(S)
+def selfplay_step(policy, opt, field=None, M=cfg.M_STEP, ent_coef=0.0):
+    grid, qs = field_cdf(policy) if field is None else field 
 
-    payoff = play(bids) * cfg.u(v-bids)                  
-    adv = (payoff - payoff.mean()).detach()
+    v = torch.rand(M, cfg.N, device=cfg.DEVICE)
+    bid, S, mu, kappa = sample_bids(policy, v)
+
+    a = (mu * kappa).clamp_min(1.0)
+    bpar = ((1.0 - mu) * kappa).clamp_min(1.0)
+    dist = torch.distributions.Beta(a, bpar)
+    logp = dist.log_prob(S.clamp(1e-6, 1 - 1e-6))   # same (a,b) as sampling
+
+    Fb = interp_F(bid, grid, qs)
+    payoff = Fb ** (cfg.N - 1) * cfg.u(v - bid) # individual payoff, F fixed
+
+    with torch.no_grad():   # v-binned baseline
+        idx = (v.clamp(0, 0.999) * 20).long()
+        base = torch.zeros_like(payoff)
+        for k in range(20):
+            m = idx == k
+            if m.any(): base[m] = payoff[m].mean()
+        adv = payoff - base 
+        adv = adv / (adv.std() + 1e-8)
+
     ent = dist.entropy().mean()
-    
     loss = -(logp * adv).mean() - ent_coef * ent
 
-    opt.zero_grad(); loss.backward(); opt.step()
+    opt.zero_grad(); loss.backward()
+    torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)    # stops NaN spiral
+    opt.step()
     return payoff.mean().item(), mu.mean().item(), kappa.mean().item(), ent.item()
 
 
