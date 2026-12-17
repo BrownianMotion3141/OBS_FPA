@@ -87,7 +87,7 @@ def check_revenue(tol=5e-3, M=1 << 16):
               abs(efficiencyR(rule, M=M) - c))
 
     print(f"revenue err {err:.1e}  tol {tol:.0e}  {'ok' if err <= tol else 'FAIL'}")
-    assert err <= tol, "revenue validation failed -- check play(), sample_bids(), field_cdf()"
+    assert err <= tol, "revenue validation failed: check play(), sample_bids(), field_cdf()"
     
 
 @torch.no_grad()
