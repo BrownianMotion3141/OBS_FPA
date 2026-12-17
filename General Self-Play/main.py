@@ -57,8 +57,10 @@ def train(seed=0, update="pseudo", field=None, N=None, GAMMA=None, M0=None, step
             for t, p in zip(tail, policy.parameters()):
                 t.add_(p.detach())
             n += 1
-        if step % 1000 == 0:
-            cfg.report(f"step {step}", eu, mu, kappa, ent, ent_coef)
+            
+        log_now = (step % 1000 ==0) or (step <= 1000 and step % 100 == 0) or (step in (1, 5, 10, 20, 50, 200, 500))
+        if log_now:
+            cfg.report(f"step {step}", eu, mu, kappa, ent, coef)
             
     assert n > 0, "nothing averaged - WARM too large"
     with torch.no_grad():
@@ -81,7 +83,7 @@ def train(seed=0, update="pseudo", field=None, N=None, GAMMA=None, M0=None, step
     
     print(f"avg policy: mu {out['mu']:.4f}  kappa {out['kappa']:.1f}")
     print(f"D {out['D']:.2e} | RUL {out['rul']:.4f} | payoff {out['payoff']:.4f} | "
-          f"R {out['R']:.4f} | rho {out['rho']:.4f} | effA {out['effA']:.4f}")
+          f"R {out['R']:.4f} | rho {out['rho']:.4f} | effA {out['effA']:.4f} | RunTime (s) {out['secs']:.1f}")
 
     return out
 
@@ -109,6 +111,7 @@ def table(rows):
               f"{m('R'):>7.4f} {m('rho'):>7.4f} {m('effA'):>6.3f} {m('rul'):>7.4f}")
         
 if __name__ == "__main__":
+    print(f"device: {cfg.DEVICE}")
     rows = sweep()
     table(rows)
     json.dump(rows, open("results.json", "w"), indent=2)
